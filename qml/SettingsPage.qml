@@ -224,6 +224,30 @@ Rectangle {
                     onClicked: settings.reportAsked()
                 }
             }
+            SettingGroup {                 // the HTTP proxy for all Store requests: never locked by being offline
+                u: settings.u; title: "Connection"
+                SettingRow {
+                    u: settings.u
+                    title: "Use HTTP proxy"
+                    about: settings.proxyAddress === "" ? "Set a proxy address first, like 127.0.0.1:7890. Until then the Store connects directly."
+                           : settings.proxyOn ? "All Store requests go through " + settings.proxyAddress + "."
+                           : "Off. The Store connects directly."
+                    on: settings.proxyOn
+                    onClicked: {
+                        settings.before = ""             // a new answer from the service is news, even if it is the same words
+                        if (settings.proxyOn) store.act("/api/proxy?on=0")
+                        else if (settings.proxyAddress === "") settings.proxyAsked()      // nothing to turn on yet: ask for the address
+                        else store.act("/api/proxy?on=1")
+                    }
+                }
+                SettingRow {
+                    u: settings.u
+                    title: "Proxy address"
+                    about: settings.proxyAddress !== "" ? settings.proxyAddress : "Not set"
+                    button: settings.proxyAddress !== "" ? "Change" : "Set"
+                    onClicked: settings.proxyAsked()
+                }
+            }
             SettingGroup {
                 u: settings.u; title: "Storage"
                 SettingRow {
@@ -255,30 +279,6 @@ Rectangle {
                     button: "Remove"; active: store.online && !store.busy && store.installed.length === 0
                     onClicked: store.ask("Remove Homebrew?", "Homebrew, its settings and your list of repositories are deleted from the unit. It closes by itself.\n\n"
                                          + "To get it back you need the USB stick again.", "/api/leave", "Removing Homebrew", "Remove")
-                }
-            }
-            SettingGroup {                 // the HTTP proxy for all Store requests: never locked by being offline
-                u: settings.u; title: "Connection"
-                SettingRow {
-                    u: settings.u
-                    title: "Use HTTP proxy"
-                    about: settings.proxyAddress === "" ? "Set a proxy address first, like 127.0.0.1:7890. Until then the Store connects directly."
-                           : settings.proxyOn ? "All Store requests go through " + settings.proxyAddress + "."
-                           : "Off. The Store connects directly."
-                    on: settings.proxyOn
-                    onClicked: {
-                        settings.before = ""             // a new answer from the service is news, even if it is the same words
-                        if (settings.proxyOn) store.act("/api/proxy?on=0")
-                        else if (settings.proxyAddress === "") settings.proxyAsked()      // nothing to turn on yet: ask for the address
-                        else store.act("/api/proxy?on=1")
-                    }
-                }
-                SettingRow {
-                    u: settings.u
-                    title: "Proxy address"
-                    about: settings.proxyAddress !== "" ? settings.proxyAddress : "Not set"
-                    button: settings.proxyAddress !== "" ? "Change" : "Set"
-                    onClicked: settings.proxyAsked()
                 }
             }
         }
