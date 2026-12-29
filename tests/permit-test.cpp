@@ -1,6 +1,7 @@
 // permit-test.cpp - runs the view's half of the network permit (view/permit_view.h) on a PC against a
 // stand-in for the unit's network framework; tools/selftest.py runs the real service against it.
-//   permit-test ok | silent | reject <seconds>     how the stand-in answers a registration
+//   permit-test ok | silent | reject <seconds> [map]   how the stand-in answers a registration; map names
+//                                                     the shared block (default PERMIT_MAP, so parallel tests pass their own)
 // Prints each call it gets, so the test can check their order and arguments.
 #include <windows.h>
 #include <stdio.h>
@@ -34,7 +35,10 @@ int main(int argc, char **argv)
   if (argc < 3) return 2;
   g_mode = argv[1];
   setvbuf(stdout, 0, _IONBF, 0);
-  HANDLE h = CreateFileMappingW(INVALID_HANDLE_VALUE, 0, PAGE_READWRITE, 0, sizeof(permit_block), PERMIT_MAP);
+  wchar_t local[40];
+  const wchar_t *name = PERMIT_MAP;
+  if (argc > 3) { unsigned i; for (i = 0; argv[3][i] && i < 39; i++) local[i] = (wchar_t)(unsigned char)argv[3][i]; local[i] = 0; name = local; }
+  HANDLE h = CreateFileMappingW(INVALID_HANDLE_VALUE, 0, PAGE_READWRITE, 0, sizeof(permit_block), name);
   permit_block *b = (permit_block *)MapViewOfFile(h, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(permit_block));
   if (!b) return 3;
   v.init(b, &calls, 0, logger);

@@ -71,7 +71,7 @@ int pl_spawn(const char *path, int installer)
   return 0;
 }
 
-int pl_allow_out(int on) { (void)on; return 0; }      /* a PC's firewall is none of our business */
+int pl_allow_out(int on, u16 extra_port) { (void)on; (void)extra_port; return 0; }       /* a PC's firewall is none of our business */
 void bind_internet(int s, u32 target) { (void)s; (void)target; }
 int add_host_route(u32 dest) { (void)dest; return -1; }
 #endif

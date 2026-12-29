@@ -43,7 +43,7 @@ int pl_net_init(void);
 int pl_connect(const char *host, u16 port, u32 timeout_ms, char *why, u32 whycap);   /* socket or -1; the timeout is for the name and
                                                        * for each address, all addresses together get twice that */
 void pl_net_stop(int (*stopped)(void));               /* pl_connect gives up when this says so; 0: never */
-int pl_allow_out(int on);                             /* adds / takes back the two rules of net/allow.c; 0 ok */
+int pl_allow_out(int on, u16 extra_port);             /* the rules of net/allow.c, and extra_port for a proxy when not 0 or 443; 0 ok */
 int pl_net_blocked(void);                             /* 1 and clears if a connection was refused by the unit's firewall */
 int pl_listen_loopback(u16 port);
 int pl_accept(int ls, u32 timeout_ms);                /* socket, -1 error, -2 timeout */

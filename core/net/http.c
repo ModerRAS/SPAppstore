@@ -12,6 +12,7 @@
 #include "util/util.h"
 #include "platform/platform.h"
 #include "net/net.h"
+#include "net/proxy.h"
 #include "net/roots.h"
 
 static int g_allow_plain;
@@ -25,9 +26,9 @@ void http_test_web(u16 port) { g_test_web = port; }
 
 static int (*g_stopped)(void);
 static struct { char host[128], err[160]; u16 port; } g_dead[18];      /* servers that did not answer */
-static u32 g_ndead;
+static u32 g_ndead, g_proxy_seen;                      /* g_proxy_seen: the proxy generation g_dead belongs to */
 
-void http_background(int (*stopped)(void)) { g_stopped = stopped; g_ndead = 0; pl_net_stop(stopped); }
+void http_background(int (*stopped)(void)) { g_stopped = stopped; g_ndead = 0; g_proxy_seen = proxy_generation(); pl_net_stop(stopped); }
 int http_stopped(void) { return g_stopped && g_stopped(); }
 
 #define IO_TIMEOUT (g_stopped ? 12000u : 30000u)
@@ -41,6 +42,10 @@ typedef struct {
   br_x509_minimal_context *xc;
   br_sslio_context io;
   u8 *iobuf;
+  int proxied;                                          /* opened through the proxy */
+  u32 gen;                                              /* the proxy generation it was opened under */
+  char phost[128];
+  u16 pport;
 } conn;
 
 /* pl_recv, which can be stopped */
@@ -94,21 +99,96 @@ void http_close(void)
   g_keep.open = 0;
 }
 
+#define PROXY_HEAD_CAP 8192u
+
+/* The proxy's answer to CONNECT, one byte at a time: TLS follows right after it, nothing may be read ahead. */
+static int proxy_reply(int sock, char *head, u32 cap, char *err, u32 errcap)
+{
+  u32 n = 0;
+  for (;;) {
+    int r = recv_some(sock, head + n, 1);
+    if (r == -1) { st_copy(err, errcap, http_stopped() ? "Stopped." : "The connection to the proxy was lost."); return -1; }
+    if (r == 0) { st_copy(err, errcap, "The proxy closed the connection before answering."); return -1; }
+    if (r == -2) { st_copy(err, errcap, "The proxy did not answer in time."); return -1; }
+    n++;
+    head[n] = 0;
+    if (head[n - 1] == '\n') {
+      if (n >= 4 && head[n - 4] == '\r' && head[n - 3] == '\n' && head[n - 2] == '\r') return 0;
+      if (n >= 2 && head[n - 2] == '\n') return 0;
+    }
+    if (n + 1 >= cap) { st_copy(err, errcap, "The proxy's answer is too long."); return -1; }
+  }
+}
+
+/* asks the proxy for a tunnel to host:port; the socket is ready for TLS once it says 200 */
+static int proxy_tunnel(int sock, const char *host, u16 port, const char *phost, u16 pport, char *err, u32 errcap)
+{
+  char req[512];
+  char *head = pl_alloc(PROXY_HEAD_CAP + 1);             /* on the heap: the unit's thread stacks are small */
+  u32 status = 0, i;
+  int rc = -1;
+  if (!head) { st_copy(err, errcap, "Out of memory."); return -1; }
+  st_fmt(req, sizeof req,
+         "CONNECT %s:%u HTTP/1.1\r\nHost: %s:%u\r\nUser-Agent: SPAppstore/" ST_VERSION "\r\nProxy-Connection: keep-alive\r\n\r\n",
+         host, (u32)port, host, (u32)port);
+  if (pl_send(sock, req, st_len(req))) {
+    st_fmt(err, errcap, "Cannot reach the proxy at %s:%u (the connection was lost).", phost, (u32)pport);
+    goto out;
+  }
+  if (proxy_reply(sock, head, PROXY_HEAD_CAP + 1, err, errcap)) goto out;
+  if (st_len(head) < 12 || !st_starts(head, "HTTP/1.") || head[8] != ' ') { st_copy(err, errcap, "The proxy sent a malformed reply."); goto out; }
+  for (i = 9; i < 12; i++) {
+    if (head[i] < '0' || head[i] > '9') { st_copy(err, errcap, "The proxy sent a malformed reply."); goto out; }
+    status = status * 10u + (u32)(head[i] - '0');
+  }
+  if (status != 200) {
+    if (status == 407) st_fmt(err, errcap, "The proxy at %s:%u refused the connection to %s:%u (HTTP 407): it needs a user name and password.", phost, (u32)pport, host, (u32)port);
+    else st_fmt(err, errcap, "The proxy at %s:%u refused the connection to %s:%u (HTTP %u).", phost, (u32)pport, host, (u32)port, status);
+    goto out;
+  }
+  rc = 0;
+out:
+  pl_free(head);
+  return rc;
+}
+
 static int conn_open(conn *c, const char *host, u16 port, int tls, char *err, u32 errcap)
 {
   u8 seed[32];
   u32 days, secs;
   char why[120] = "", permit[160] = "";
-  int refused;
+  proxy_snap px;
+  int refused, proxied = 0;
   memset(c, 0, sizeof *c);
+  c->sock = -1;
   c->tls = tls;
-  refused = permit_acquire(host, permit, sizeof permit);     /* refused: try all the same, the firewall rules may do */
-  if (g_test_web && !is_local(host)) c->sock = pl_connect("127.0.0.1", g_test_web, CONNECT_TIMEOUT, why, sizeof why);
-  else c->sock = pl_connect(host, port, CONNECT_TIMEOUT, why, sizeof why);
-  if (c->sock < 0) {
-    if (refused) st_fmt(err, errcap, "Cannot reach %s (%s; network permit: %s).", host, why, permit);
-    else st_fmt(err, errcap, "Cannot reach %s (%s).", host, why);
-    return -1;
+  proxy_snapshot(&px);
+  c->gen = px.gen;
+  if (px.on && !is_local(host)) {
+    if (!tls) { st_copy(err, errcap, "The proxy can only be used for HTTPS."); return -1; }
+    proxied = 1;
+  }
+  if (proxied) {
+    refused = permit_acquire(px.host, px.port, permit, sizeof permit);     /* refused: try all the same, the firewall rules may do */
+    c->sock = pl_connect(px.host, px.port, CONNECT_TIMEOUT, why, sizeof why);
+    if (c->sock < 0) {
+      if (refused) st_fmt(err, errcap, "Cannot reach the proxy at %s:%u (%s; network permit: %s).", px.host, (u32)px.port, why, permit);
+      else st_fmt(err, errcap, "Cannot reach the proxy at %s:%u (%s).", px.host, (u32)px.port, why);
+      return -1;
+    }
+    if (proxy_tunnel(c->sock, host, port, px.host, px.port, err, errcap)) { conn_close(c); return -1; }
+    c->proxied = 1;
+    st_copy(c->phost, sizeof c->phost, px.host);
+    c->pport = px.port;
+  } else {
+    refused = permit_acquire(host, 443u, permit, sizeof permit);     /* refused: try all the same, the firewall rules may do; direct connections always register port 443 */
+    if (g_test_web && !is_local(host)) c->sock = pl_connect("127.0.0.1", g_test_web, CONNECT_TIMEOUT, why, sizeof why);
+    else c->sock = pl_connect(host, port, CONNECT_TIMEOUT, why, sizeof why);
+    if (c->sock < 0) {
+      if (refused) st_fmt(err, errcap, "Cannot reach %s (%s; network permit: %s).", host, why, permit);
+      else st_fmt(err, errcap, "Cannot reach %s (%s).", host, why);
+      return -1;
+    }
   }
   if (!tls) return 0;
   if (!g_ntas) { st_copy(err, errcap, "No trusted certificate roots are loaded (cacert.pem is missing)."); conn_close(c); return -1; }
@@ -400,10 +480,19 @@ out:
   return rc;
 }
 
+static int held_ok(const url_t *u, const proxy_snap *ps)
+{
+  if (ps->on && u->tls && !is_local(u->host)) return permit_held(ps->host, ps->port);
+  return permit_held(u->host, 443u);                    /* direct connections always register port 443 */
+}
+
 static int one_request(const url_t *u, st_sink *sink, char *location, u32 loccap, char *err, u32 errcap)
 {
   int again, rc;
-  if (g_keep.open && g_keep.tls == u->tls && g_keep.port == u->port && st_ieq(g_keep.host, u->host) && pl_ticks() - g_keep.at < KEEP_MS && permit_held(u->host)) {
+  proxy_snap ps;
+  proxy_snapshot(&ps);
+  if (ps.gen != g_proxy_seen) { g_proxy_seen = ps.gen; g_ndead = 0; }      /* another proxy: forget what failed before */
+  if (g_keep.open && g_keep.c.gen == ps.gen && g_keep.tls == u->tls && g_keep.port == u->port && st_ieq(g_keep.host, u->host) && pl_ticks() - g_keep.at < KEEP_MS && held_ok(u, &ps)) {
     rc = exchange(u, sink, location, loccap, 1, &again, err, errcap);
     if (!again || http_stopped()) return rc;
   }

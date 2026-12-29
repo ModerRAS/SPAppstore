@@ -13,7 +13,7 @@ connection (198.18.34.1, gateway 198.18.32.1). Background: [internet.md](interne
 | 4 | Ordinary unbound socket; try every A record | may stop at a blocked address |
 | 5 | Own TLS 1.2 client, SNI, CA roots, correct clock | GitHub is HTTPS only |
 
-No proxy, socket bind, added route or login is needed on this route.
+No proxy, socket bind, added route or login is needed on this route. An optional plain **HTTP proxy** is now supported for HTTPS: configure host and port (`POST /api/proxy?on=1&host=...&port=...`), the view registers the proxy's `host:port` (see `permit_view.h`), and with *Allow internet access* on, WFP adds a hard permit for the proxy's TCP port when it is not 443. Only HTTP `CONNECT` is supported (no SOCKS, no proxy login).
 
 ## 1. Register the host (view process, main thread)
 

@@ -22,7 +22,7 @@ REPO_TOOL = [sys.executable, os.path.join(APP, "tools", "repo-tool.py")]
 QUIET = dict(stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 STRICT = bool(os.environ.get("STRICT"))                 # the service that ends where the C code is not well defined (strict_build.py)
 SVC = os.path.join(APP, "build", "strict" if STRICT else "host", "storesvc.exe")
-PARTS = ("store", "network", "selfupdate", "ihu", "arbiter", "handover", "branches", "versions", "pictures", "autostart", "updates", "betas", "conflicts", "usb", "usbself", "discover", "cache", "oldlogs", "queue", "queuelive", "damaged", "background", "backguard", "backself", "autoadd", "telemetry", "notify", "powercut", "rescue")          # independent of each other: each has its own folder and ports, all run at once
+PARTS = ("store", "network", "selfupdate", "ihu", "arbiter", "handover", "branches", "versions", "pictures", "autostart", "updates", "betas", "conflicts", "usb", "usbself", "discover", "cache", "oldlogs", "queue", "queuelive", "damaged", "background", "backguard", "backself", "autoadd", "telemetry", "notify", "powercut", "rescue", "proxy")          # independent of each other: each has its own folder and ports, all run at once
 PART = sys.argv[1] if len(sys.argv) > 1 and sys.argv[1] in PARTS else ""
 UNIT = os.environ.get("UNIT", "")                       # 3.0 or 3.2: the car's own programs, on an emulated unit (arm_unit.py)
 UNIT_PARTS = ("store", "discover", "autoadd", "cache", "oldlogs", "queue", "queuelive", "branches", "conflicts", "pictures", "usb", "damaged", "background", "backguard", "backself", "telemetry", "powercut")        # those that can run there: the others need the PC's service

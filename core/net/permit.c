@@ -36,6 +36,14 @@ void permit_alone(int on) { g_alone = on; }
 int permit_screen(void) { return g_on && g_block && view_alive(); }
 int permit_shown(void) { return permit_screen() && !PERMIT_LOAD(g_block->hidden); }
 
+/* what the view registers: the host alone for 443, "host:port" for any other port */
+static int key_of(const char *host, u16 port, char *out, u32 cap)
+{
+  if (port == 443) st_copy(out, cap, host);
+  else st_fmt(out, cap, "%s:%u", host, (u32)port);
+  return st_len(out) < cap;
+}
+
 static u32 ask(const char *host)
 {
   u32 seq = g_block->want + 1;
@@ -44,25 +52,26 @@ static u32 ask(const char *host)
   return seq;
 }
 
-int permit_acquire(const char *host, char *why, u32 whycap)
+int permit_acquire(const char *host, u16 port, char *why, u32 whycap)
 {
   u32 t, seq;
+  char key[256];
   if (!g_on || st_eq(host, "127.0.0.1")) return 0;
   if (!g_block) { st_copy(why, whycap, "no connection to the Store's screen"); return -1; }
-  if (st_len(host) >= sizeof g_held) { st_copy(why, whycap, "the host name is too long"); return -1; }
+  if (!key_of(host, port, key, sizeof key) || st_len(key) >= sizeof g_held) { st_copy(why, whycap, "the host name is too long"); return -1; }
   for (t = pl_ticks(); !view_alive(); pl_sleep(100)) {
     if (http_stopped()) { g_held[0] = 0; st_copy(why, whycap, "stopped"); return -1; }
     if (g_alone || pl_ticks() - t > VIEW_WAIT_MS) {
       g_held[0] = 0;
       st_copy(why, whycap, "open the Store's screen: the network permit is registered by it");
-      pl_log("permit: no screen is running, cannot register %s", host);
+      pl_log("permit: no screen is running, cannot register %s", key);
       return -1;
     }
   }
-  if (st_ieq(g_held, host) && g_epoch == PERMIT_LOAD(g_block->epoch)) return 0;                  /* still registered from the last connection */
+  if (st_ieq(g_held, key) && g_epoch == PERMIT_LOAD(g_block->epoch)) return 0;                  /* still registered from the last connection */
   g_held[0] = 0;
-  pl_log("permit: asking the screen to register %s", host);
-  seq = ask(host);
+  pl_log("permit: asking the screen to register %s", key);
+  seq = ask(key);
   for (t = pl_ticks(); PERMIT_LOAD(g_block->done) != seq; pl_sleep(50)) {
     if (http_stopped()) { st_copy(why, whycap, "stopped"); return -1; }      /* the next request takes the place of this one */
     if (!view_alive()) { st_copy(why, whycap, "the Store's screen closed during the network request"); pl_log("permit: %s", why); return -1; }
@@ -70,19 +79,21 @@ int permit_acquire(const char *host, char *why, u32 whycap)
   }
   if (g_block->state != PERMIT_READY) {
     st_copy(why, whycap, g_block->text);
-    pl_log("permit: refused for %s: %s", host, why);
+    pl_log("permit: refused for %s: %s", key, why);
     return -1;
   }
-  st_copy(g_held, sizeof g_held, host);
+  st_copy(g_held, sizeof g_held, key);
   g_epoch = PERMIT_LOAD(g_block->epoch);
-  pl_log("permit: granted for %s (%s) after %u ms", host, g_block->text, pl_ticks() - t);
+  pl_log("permit: granted for %s (%s) after %u ms", key, g_block->text, pl_ticks() - t);
   return 0;
 }
 
-int permit_held(const char *host)
+int permit_held(const char *host, u16 port)
 {
+  char key[256];
   if (!g_on || st_eq(host, "127.0.0.1")) return 1;
-  return g_block && view_alive() && st_ieq(g_held, host) && g_epoch == PERMIT_LOAD(g_block->epoch);
+  if (!key_of(host, port, key, sizeof key)) return 0;
+  return g_block && view_alive() && st_ieq(g_held, key) && g_epoch == PERMIT_LOAD(g_block->epoch);
 }
 
 void permit_release(void)

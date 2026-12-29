@@ -9,6 +9,7 @@
 #include "util/zip.h"
 #include "platform/platform.h"
 #include "net/net.h"
+#include "net/proxy.h"
 #include "store/store.h"
 #include "store/internal.h"
 
@@ -95,6 +96,7 @@ static int start(const char *root, const char *app_dir, u16 port, int installer)
 #else
   permit_enable(g_permit);
 #endif
+  proxy_load();
   allow_init();
   store_init();
   store_finish_update();

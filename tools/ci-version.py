@@ -22,7 +22,7 @@ RESERVED = {"BT": "Homebrew_rescue.vbf", "CC": "a test build made by hand", "CD"
             "CR": "Lichess 0.1.4-beta", "CT": "Lichess 0.1.5", "CU": "Lichess 1.0.0", "DA": "Android Auto+ 1.12.0", "DB": "Android Auto+ 1.13.0-beta",
             "DC": "Android Auto+ 2.0.0", "DK": "Android Auto+ 3.0.0", "DL": "Android Auto+ 3.1.0", "DP": "Android Auto+ 3.5.0-beta",
             "DT": "Android Auto+ 3.8.0-beta", "EC": "Android Auto+ 3.11.0-beta"}
-BASE_BUILD = 30                     # the build that gets the version in app.conf as it is
+BASE_BUILD = 280                    # the build that gets the version in app.conf as it is (fork lane; build.yml sends builds here)
 TWO = 32                            # the first build whose rescue file has letters of its own, before it was always BT: never change this
 
 

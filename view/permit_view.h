@@ -1,7 +1,9 @@
 /* permit_view.h - the view's side of the network permit (core/net/permit.h says what it is for).
  *
  * Calls the unit's network framework in this order and with these arguments (docs/internet.md):
- *   SetOnEventCallback(callback, 100), RequestStreamConnection("https://<host>:443/", 1, 0, ""),
+ *   SetOnEventCallback(callback, 100), RequestStreamConnection("https://<host>:<port>/", 1, 0, ""),
+ *   where the port is 443 unless the host field ends in ":port" (a proxy at another port), e.g.
+ *   "https://proxy.local:7890/" when the service asks for "proxy.local:7890",
  *   RequestStreamControl(0); then status 0 in the callback, or two seconds without any, is a grant.
  *   Giving it back: RequestStreamControl(1), SetOffEventCallback().
  * tick() must run on the thread that made the application object. The framework's calls come in
@@ -81,10 +83,20 @@ private:
       answer(PERMIT_FAILED, "the unit's network framework is already in use");
       return;
     }
-    char url[300];
+    char url[400], hname[256], digits[8];
+    unsigned hlen = 0, port = 443, p = 0, pn = 0, k;
+    while (host[hlen] && host[hlen] != ':' && hlen + 1 < sizeof hname) { hname[hlen] = host[hlen]; hlen++; }
+    hname[hlen] = 0;
+    if (host[hlen] == ':') {                            /* host:port, as permit.c asks for a port other than 443 */
+      for (k = hlen + 1; host[k] >= '0' && host[k] <= '9' && p <= 65535; k++) p = p * 10 + (unsigned)(host[k] - '0');
+      if (!host[k] && p >= 1 && p <= 65535) port = p;
+    }
+    do digits[pn++] = (char)('0' + port % 10); while ((port /= 10) != 0);
     unsigned n = put(url, 0, "https://");
-    n = put(url, n, host);
-    n = put(url, n, ":443/");
+    n = put(url, n, hname);
+    n = put(url, n, ":");
+    while (pn) url[n++] = digits[--pn];
+    n = put(url, n, "/");
     stream_text u = { url, n }, none = { "", 0 };
     int r = calls->connect(core, &u, 1, 0, &none);       /* 1: accepted */
     log("RequestStreamConnection", url, r);

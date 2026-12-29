@@ -31,6 +31,10 @@ Rectangle {
     signal fullScreenAsked()
     property alias st: service.st                 // last state from the service
     property alias online: service.online
+    // the HTTP proxy as the service reports it: an empty host and port 0 mean none was ever set
+    property var proxy: st && st.proxy ? st.proxy : ({ "on": false, "host": "", "port": 0 })
+    property bool proxySet: proxy.host !== undefined && proxy.host !== "" && proxy.port > 0
+    property string proxyAddress: proxySet ? proxy.host + ":" + proxy.port : ""
     property string tab: "apps"
     property var tabs: ["apps", "installed", "repos"]
     property string notice: ""                    // one-line message under the header
@@ -207,6 +211,7 @@ Rectangle {
     function offerShare() {
         if (shareAsked || !telemetry || telemetry.asked || !online || !onScreen || compact || looking || busy || refresh.next !== "none" || lookedAt === 0) return
         if (progress.visible || confirm.visible || settings.visible || info.visible || usbList.visible || discoverList.visible || keyboard.visible || searchKeys.visible
+            || proxyKeys.visible
             || sourceChoice.visible || branchChoice.visible || versionChoice.visible || logs.visible) return
         shareAsked = true
         share.ask()
@@ -243,7 +248,7 @@ Rectangle {
             if (r && r.ok && path === "/api/refresh") refresh.started("full")
             if (!r) notice = "The Store service did not answer."
             else if (!r.ok) notice = r.error
-            else if (add || path === "/api/allow?on=1" || path === "/api/cache/clear") { act("/api/refresh"); return }      // read it, or try again, at once
+            else if (add || path === "/api/allow?on=1" || path === "/api/cache/clear" || (path.indexOf("/api/proxy?") === 0 && path.indexOf("on=1") >= 0)) { act("/api/refresh"); return }      // read it, or try again, at once
             if (r && r.ok && path.indexOf("/api/queue?") === 0) { seenJob = true; outcome = null }      // a quick one may be over before the next look
             poll(answered)
         })
@@ -460,6 +465,18 @@ Rectangle {
             if (replaces >= 0) request("POST", "/api/repo/remove?index=" + replaces, function (x) { act("/api/refresh") })
             else act("/api/refresh")
         })
+    }
+
+    // Saves the proxy address "host:port" and switches the proxy on. The keyboard stays up with the words that were typed
+    // when they cannot be used; the service's own answer on failure is left for the settings page to show.
+    function saveProxy(address) {
+        var text = address.replace(/^\s+|\s+$/g, ""), at = text.lastIndexOf(":")
+        var host = at > 0 ? text.substring(0, at) : "", portText = at > 0 ? text.substring(at + 1) : "", port = parseInt(portText, 10)
+        if (at <= 0 || portText === "") { proxyKeys.refuse("Type the proxy as host:port, like 127.0.0.1:7890."); return }
+        if (!/^[A-Za-z0-9._-]+$/.test(host)) { proxyKeys.refuse("The host may only use letters, digits, dots, dashes and underscores."); return }
+        if (!/^[0-9]+$/.test(portText) || port < 1 || port > 65535) { proxyKeys.refuse("The port must be a number from 1 to 65535."); return }
+        settings.before = ""                  // the answer is news here, even if the service says the same words as before
+        act("/api/proxy?on=1&host=" + encodeURIComponent(host) + "&port=" + port)
     }
 
     // uses a repository and reads it straight away, or keeps it in the list without its apps
@@ -681,7 +698,7 @@ Rectangle {
     }
 
     // ---- over everything else; the settings first: what is asked from there comes over them ----
-    SettingsPage { id: settings; anchors.fill: parent; store: root; onChannelAsked: branchChoice.open(root.ownBranches()); onLogDaysAsked: logDays.open(); onReportAsked: share.look() }
+    SettingsPage { id: settings; anchors.fill: parent; store: root; onChannelAsked: branchChoice.open(root.ownBranches()); onLogDaysAsked: logDays.open(); onReportAsked: share.look(); onProxyAsked: proxyKeys.edit(-1, root.proxyAddress) }
     UsbDialog { id: usbList; anchors.fill: parent; store: root }
     DiscoverDialog { id: discoverList; anchors.fill: parent; store: root; onSearchAsked: searchKeys.ask(discoverList) }
     SourceDialog { id: sourceChoice; anchors.fill: parent; store: root }
@@ -718,5 +735,15 @@ Rectangle {
         function ask(what) { where = what; edit(-1, what.query) }
         about: where.countText(text)              // what it would find, while it is typed
         onAccepted: where.search(text)
+    }
+    Keyboard {                                    // the HTTP proxy address, host:port
+        id: proxyKeys
+        anchors.fill: parent
+        u: keyboard.u
+        editIndex: -1
+        acceptText: "Save"
+        maxLength: 264
+        about: "Type the HTTP proxy as host:port. For Clash on this unit that is 127.0.0.1:7890; for a computer on the same network, its address like 192.168.1.5:7890."
+        onAccepted: root.saveProxy(text)
     }
 }

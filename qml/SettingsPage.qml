@@ -10,6 +10,9 @@ Rectangle {
     property real u: store.u
     property var s: store.st ? store.st : ({})
     property var tells: store.notify ? store.notify : ({})
+    property var px: s.proxy ? s.proxy : ({ "on": false, "host": "", "port": 0 })
+    property bool proxyOn: px.on === true
+    property string proxyAddress: px.host !== undefined && px.host !== "" && px.port > 0 ? px.host + ":" + px.port : ""
     property string before: ""                    // what the page below said already: no news here
 
     visible: false
@@ -18,6 +21,7 @@ Rectangle {
     signal channelAsked()
     signal logDaysAsked()
     signal reportAsked()
+    signal proxyAsked()
     function open() { before = store.notice; flick.contentY = 0; visible = true }
     function close() { visible = false }
     function flip(on, path) { store.act(path + "on=" + (on ? "0" : "1")) }
@@ -80,6 +84,30 @@ Rectangle {
                     about: store.backText()
                     on: store.back !== null && store.back.state !== "off"; active: store.online
                     onClicked: { if (on) store.act("/api/background?on=0"); else store.backAsk() }
+                }
+            }
+            SettingGroup {                 // the HTTP proxy for all Store requests: never locked by being offline
+                u: settings.u; title: "Connection"
+                SettingRow {
+                    u: settings.u
+                    title: "Use HTTP proxy"
+                    about: settings.proxyAddress === "" ? "Set a proxy address first, like 127.0.0.1:7890. Until then the Store connects directly."
+                           : settings.proxyOn ? "All Store requests go through " + settings.proxyAddress + "."
+                           : "Off. The Store connects directly."
+                    on: settings.proxyOn
+                    onClicked: {
+                        settings.before = ""             // a new answer from the service is news, even if it is the same words
+                        if (settings.proxyOn) store.act("/api/proxy?on=0")
+                        else if (settings.proxyAddress === "") settings.proxyAsked()      // nothing to turn on yet: ask for the address
+                        else store.act("/api/proxy?on=1")
+                    }
+                }
+                SettingRow {
+                    u: settings.u
+                    title: "Proxy address"
+                    about: settings.proxyAddress !== "" ? settings.proxyAddress : "Not set"
+                    button: settings.proxyAddress !== "" ? "Change" : "Set"
+                    onClicked: settings.proxyAsked()
                 }
             }
             SettingGroup {                        // core/store/notify.c

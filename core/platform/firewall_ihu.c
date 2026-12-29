@@ -23,21 +23,24 @@ static const fw_guid COND_PROTOCOL = { 0x3971ef2b, 0x623e, 0x4f9a, { 0x8c, 0xb1,
 static const fw_guid COND_REMOTE_PORT = { 0xc35a604d, 0xd22b, 0x4e1a, { 0x91, 0xb4, 0x68, 0xf6, 0x74, 0xee, 0x67, 0x4b } };
 static const fw_guid OUR_SUBLAYER = { 0x5a7c21e0, 0x91d4, 0x4b0e, { 0xa6, 0x1f, 0x53, 0x50, 0x41, 0x53, 0x00, 0xc1 } };
 
-/* The rules: outgoing TCP to port 443 and UDP to port 53, as
+/* The rules: outgoing TCP to port 443 and UDP to port 53 (and TCP to the proxy port when it is
+ * another one), as
  * *hard* permits (flag 8, FWPM_FILTER_FLAG_CLEAR_ACTION_RIGHT). Without that flag a block in any other
  * sublayer, such as the unit's own, still wins, whatever the weights: the rule is accepted with 0 and
  * connect still says 10013. The session is a dynamic one: the rules last as long as it is open, so it
  * stays open while they are wanted, and closing it takes them back. */
-int pl_allow_out(int on)
+int pl_allow_out(int on, u16 extra_port)
 {
   /* fwpuclnt.dll, resolved at run time (it is a system component, not in our import table) */
   typedef DWORD (*openfn)(const wchar_t *, u32, void *, const void *, HANDLE *);
   typedef DWORD (*h1fn)(HANDLE);
   typedef DWORD (*subfn)(HANDLE, const fw_sublayer *, void *);
   typedef DWORD (*addfn)(HANDLE, const fw_filter *, void *, void *);
-  static const struct { u8 proto; u16 port; } RULE[2] = { { 6, 443 }, { 17, 53 } };
+  struct { u8 proto; u16 port; } rule[3] = { { 6, 443 }, { 17, 53 }, { 0, 0 } };
   static const u32 HIGH[2] = { 0xffffffffu, 0xffffffffu };
   static HANDLE eng;                                  /* open: the rules are in force */
+  static u16 g_extra;                                 /* the proxy port in them */
+  int nrule = 2;
   HANDLE m = LoadLibraryW(L"fwpuclnt.dll");
   openfn fopen_ = m ? (openfn)GetProcAddressW(m, L"FwpmEngineOpen0") : 0;
   h1fn fclose_ = m ? (h1fn)GetProcAddressW(m, L"FwpmEngineClose0") : 0;
@@ -49,12 +52,14 @@ int pl_allow_out(int on)
   int i;
   if (!fopen_ || !fclose_ || !fsub || !fadd) return -1;
   if (eng) {
-    if (on) return 0;
+    if (on && extra_port == g_extra) return 0;
     r = fclose_(eng);
-    if (!r) eng = 0;
-    return (int)r;
+    if (r) return (int)r;
+    eng = 0; g_extra = 0;
+    if (!on) return 0;
   }
   if (!on) return 0;
+  if (extra_port && extra_port != 443) { rule[2].proto = 6; rule[2].port = extra_port; nrule = 3; }
   memset(&ses, 0, sizeof ses);
   ses.name = ses.text = L"Homebrew app installer"; ses.flags = 1;      /* FWPM_SESSION_FLAG_DYNAMIC */
   r = fopen_(0, 10, 0, &ses, &eng);                   /* 10: RPC_C_AUTHN_WINNT */
@@ -64,14 +69,14 @@ int pl_allow_out(int on)
   r = fsub(eng, &s, 0);
   if (r == 0x80320009u) r = 0;                        /* already there */
   if (r) pl_log("firewall: sublayer %x", (u32)r);
-  for (i = 0; i < 2 && !r; i++) {
+  for (i = 0; i < nrule && !r; i++) {
     fw_filter f;
     fw_cond c[2];
     u32 id[2] = { 0, 0 };
     memset(&f, 0, sizeof f);
     memset(c, 0, sizeof c);
-    c[0].field = COND_PROTOCOL; c[0].value.type = 1; c[0].value.v.u = RULE[i].proto;
-    c[1].field = COND_REMOTE_PORT; c[1].value.type = 2; c[1].value.v.u = RULE[i].port;
+    c[0].field = COND_PROTOCOL; c[0].value.type = 1; c[0].value.v.u = rule[i].proto;
+    c[1].field = COND_REMOTE_PORT; c[1].value.type = 2; c[1].value.v.u = rule[i].port;
     f.name = f.text = L"Homebrew app installer: outgoing";
     f.flags = 8;                                      /* a hard permit, see above */
     f.layer = LAYER_CONNECT_V4; f.sublayer = OUR_SUBLAYER;
@@ -79,9 +84,10 @@ int pl_allow_out(int on)
     f.nconds = 2; f.conds = c;
     f.action = 0x1002;                                /* FWP_ACTION_PERMIT */
     r = fadd(eng, &f, 0, id);
-    pl_log("firewall: hard permit, protocol %u port %u: %x, id %u", (u32)RULE[i].proto, (u32)RULE[i].port, (u32)r, id[0]);
+    pl_log("firewall: hard permit, protocol %u port %u: %x, id %u", (u32)rule[i].proto, (u32)rule[i].port, (u32)r, id[0]);
   }
   if (r) { fclose_(eng); eng = 0; }
+  else g_extra = extra_port;
   return (int)r;
 }
 #endif

@@ -2,6 +2,7 @@
 #include "util/util.h"
 #include "platform/platform.h"
 #include "net/net.h"
+#include "net/proxy.h"
 #include "store/store.h"
 #include "store/internal.h"
 
@@ -46,6 +47,13 @@ void store_state_json(st_buf *b)
   sb_fmt(b, ",\"logDays\":%u,\"details\":%s,\"autoAdd\":%s", g_st.log_days, g_st.details ? "true" : "false", g_st.auto_add ? "true" : "false");
   sb_fmt(b, ",\"canLeave\":true,\"stayed\":%s", leave_stayed() ? "true" : "false");
   sb_fmt(b, ",\"allowed\":%s", allow_active() ? "true" : "false");
+  {
+    proxy_snap px;
+    proxy_snapshot(&px);
+    sb_fmt(b, ",\"proxy\":{\"on\":%s,\"host\":", px.on && px.host[0] ? "true" : "false");
+    sb_json(b, px.host);
+    sb_fmt(b, ",\"port\":%u}", (u32)(px.host[0] ? px.port : 0));
+  }
   sb_fmt(b, ",\"update\":{\"source\":%s,\"available\":%s,\"pending\":%s,\"size\":%u,\"version\":",
          g_st.update_url[0] ? "true" : "false", g_st.update.id ? "true" : "false", g_st.update_pending ? "true" : "false",
          g_st.update.size);

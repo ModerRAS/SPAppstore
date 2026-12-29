@@ -15,6 +15,8 @@ Rectangle {
     property int editIndex: -1                // the repository being corrected, -1 for a new one
     property bool searching: false            // words: a space bar in place of the parts of an address
     property string about: "Type a GitHub repository as user/repo. That is all it needs: the Store finds the app list in it. A github.com link or any other web address (example.org/apps) works too."
+    property string acceptText: ""             // the word on the accept button; empty: Search, Save or Add
+    property int maxLength: 280               // how many characters may be typed
     signal accepted(string text)
 
     function open() { text = ""; error = ""; editIndex = -1; shift = false; visible = true }
@@ -24,7 +26,7 @@ Rectangle {
         if (k === "DEL") text = text.slice(0, -1)
         else if (k === "CLEAR") text = ""
         else if (k === "SHIFT") shift = !shift
-        else if (text.length < 280) { text += (shift && k.length === 1) ? k.toUpperCase() : k; shift = false }
+        else if (text.length < maxLength) { text += (shift && k.length === 1) ? k.toUpperCase() : k; shift = false }
     }
 
     MouseArea { anchors.fill: parent }                     // swallow touches behind the keyboard
@@ -95,7 +97,7 @@ Rectangle {
                 u: kb.u
                 width: (kb.width - 24 * u - 12 * u) / 2; height: 80 * u
                 active: kb.searching || kb.text.length > 2
-                label: kb.searching ? "Search" : kb.editIndex >= 0 ? "Save" : "Add"
+                label: kb.searching ? "Search" : kb.acceptText !== "" ? kb.acceptText : kb.editIndex >= 0 ? "Save" : "Add"
                 onClicked: { kb.visible = false; kb.accepted(kb.text) }
             }
         }

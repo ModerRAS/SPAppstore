@@ -1,4 +1,4 @@
 # Where this build of the Store looks for updates of itself: the files of the project's latest full release on GitHub.
 # Pre-releases are not offered. One address, a web address or a GitHub repository as user/repo (see docs/updating.md).
 # With no address here, the Store does not look for updates of itself.
-https://github.com/aaayd/SPAppstore/releases/latest/download/spappstore.json
+https://github.com/ModerRAS/SPAppstore/releases/latest/download/spappstore.json

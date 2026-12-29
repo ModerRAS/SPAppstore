@@ -84,3 +84,24 @@ The hard permits are used on the car's route as well, and the run ID is logged a
 
 `tests/selftest.py` runs the service against a stand-in for the framework (`tests/permit-test.cpp`).
 That proves the order and the arguments; the car has since shown that the unit accepts them.
+
+## HTTP proxy (optional)
+
+The Store can send its HTTPS requests through a plain HTTP proxy (for example Clash's mixed port 7890):
+
+* `POST /api/proxy?on=1&host=HOST&port=PORT` turns it on; `POST /api/proxy?on=0` turns it off.
+  Without host and port the stored address is kept. Settings are saved in `<data>\proxy`;
+  the address is kept while the proxy is off, and state shows `proxy: {on, host, port}`.
+* HTTPS goes through `CONNECT <host>:<port> HTTP/1.1` on the proxy connection, then BearSSL runs
+  on the same socket against the original host (SNI and certificate checks do not change).
+  Only HTTP 200 is accepted; another status is reported with its code (407 asks for a login,
+  which is not supported). Local addresses do not use the proxy; plain `http://` to another
+  host is refused while the proxy is on.
+* Before connecting to the proxy the service asks the view to register it with the unit's
+  network framework: permit key is the host for port 443, otherwise `host:port`, and the view
+  calls `RequestStreamConnection("https://<host>:<port>/", ...)`. A port other than 443 needs
+  the updated view and service; old views only know 443.
+* With *Allow internet access* on, `firewall_ihu.c` also adds a hard permit for outgoing TCP to
+  the proxy port when it is not 443; turning the proxy on or off re-applies the rules.
+* Changing the proxy drops kept connections and remembered failures on the next request (the
+  proxy generation in `net/proxy.c`), so no request uses an old proxy.
